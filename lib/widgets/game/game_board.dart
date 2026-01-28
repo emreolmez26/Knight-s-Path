@@ -3,17 +3,22 @@ import 'package:flutter/material.dart';
 class GameBoard extends StatelessWidget {
   final int gridSize;
   final int knightPosition;
+  final int targetPosition;
+  final List<int> visitedSquares;
   
-  // --- YENİ EKLENEN MANTIK PARAMETRELERİ ---
-  final List<int> visitedSquares; // Gidilen yerlerin listesi
-  final Function(int) onSquareTap; // Tıklama fonksiyonu
+  // --- YENİ: GİDİLEBİLECEK YERLER LİSTESİ ---
+  final List<int> possibleMoves; 
+  
+  final Function(int) onSquareTap;
 
   const GameBoard({
     super.key,
     this.gridSize = 8,
     this.knightPosition = 63,
-    required this.visitedSquares, // Zorunlu
-    required this.onSquareTap,    // Zorunlu
+    required this.targetPosition,
+    required this.visitedSquares,
+    required this.possibleMoves, // <--- Zorunlu
+    required this.onSquareTap,
   });
 
   @override
@@ -59,45 +64,70 @@ class GameBoard extends StatelessWidget {
     final int col = index % gridSize;
     final bool isLight = (row + col) % 2 == 0;
 
-    // Bu kare daha önce ziyaret edildi mi? (Atın şu an olduğu yer hariç)
     final bool isVisited = visitedSquares.contains(index) && index != knightPosition;
+    final bool isTarget = index == targetPosition;
+    
+    // BU KARE GİDİLEBİLİR BİR YER Mİ?
+    final bool isPossibleMove = possibleMoves.contains(index);
 
     return GestureDetector(
-      // TIKLAMA ÖZELLİĞİ BURADA
       onTap: () => onSquareTap(index),
-      
       child: Stack(
-        clipBehavior: Clip.none, // SENİN AYARIN: At taşsın diye
+        clipBehavior: Clip.none,
+        alignment: Alignment.center, // Noktayı ortalamak için
         children: [
-          /// 1. TILE (ZEMİN)
+          /// 1. ZEMİN
           Positioned.fill(
             child: Image.asset(
-              isLight
-                  ? 'assets/images/cimen2.png'
-                  : 'assets/images/odun2.png',
+              isTarget
+                  ? 'assets/images/hedef.png'
+                  : (isLight ? 'assets/images/cimen2.png' : 'assets/images/odun2.png'),
               fit: BoxFit.cover,
             ),
           ),
 
-          /// 2. ZİYARET EDİLDİ EFEKTİ (KARARTMA)
-          if (isVisited)
+          /// 2. ZİYARET EDİLDİ (KARARTMA)
+          if (isVisited && !isTarget)
             Positioned.fill(
+              child: Container(color: Colors.black.withOpacity(0.5)),
+            ),
+
+          /// --- 3. YENİ: İPUCU NOKTASI (POSSIBLE MOVE DOT) ---
+          /// Eğer buraya gidilebiliyorsa ve hedef değilse nokta koy
+          if (isPossibleMove && !isTarget)
+            Container(
+              width: 16, // Noktanın boyutu
+              height: 16,
+              decoration: BoxDecoration(
+                color: Colors.white.withOpacity(0.5), // Yarı saydam beyaz
+                shape: BoxShape.circle,
+                boxShadow: [
+                  BoxShadow(color: Colors.black26, blurRadius: 4)
+                ]
+              ),
+            ),
+            
+          /// 3.1 HEDEFSE VE GİDİLEBİLİYORSA (Özel Efekt)
+          /// Hedefin etrafında yanıp sönen bir halka veya parlama olabilir
+          /// Şimdilik basitçe üzerine hafif yeşil perde çekelim
+          if (isPossibleMove && isTarget)
+             Positioned.fill(
               child: Container(
-                color: Colors.black.withOpacity(0.5), // %50 siyah perde
+                decoration: BoxDecoration(
+                  border: Border.all(color: Colors.white, width: 3), // Çerçeve
+                  borderRadius: BorderRadius.circular(8),
+                ),
               ),
             ),
 
-          /// 3. KNIGHT (SENİN AYARLARINLA)
+          /// 4. AT KARAKTERİ
           if (index == knightPosition)
             Positioned(
-              left: -10,   // Senin ayarın
-              right: -10,  // Senin ayarın
-              top: -20,    // Senin ayarın
-              bottom: -4,  // Senin ayarın
-              child: Image.asset(
-                'assets/images/at2.png',
-                fit: BoxFit.contain,
-              ),
+              left: -10,
+              right: -10,
+              top: -20,
+              bottom: -4,
+              child: Image.asset('assets/images/at2.png', fit: BoxFit.contain),
             ),
         ],
       ),

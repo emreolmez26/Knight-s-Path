@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import '../core/theme/app_colors.dart';
-import '../core/logic/game_engine.dart'; // <--- MOTORU İÇERİ ALDIK
+import '../core/logic/game_engine.dart';
 import '../widgets/game/game_board.dart';
 import '../widgets/game/game_top_bar.dart';
 import '../widgets/game/game_bottom_bar.dart';
@@ -21,74 +21,161 @@ class GameScreen extends StatefulWidget {
 
 class _GameScreenState extends State<GameScreen> {
   late int knightPosition;
+  late int targetPosition; 
+  
   int movesLeft = 8;
   List<int> visitedSquares = [];
+  bool isGameWon = false; 
+
+  // Gidilebilecek karelerin listesi (Nokta koymak için)
+  List<int> possibleMoves = [];
 
   @override
   void initState() {
     super.initState();
-    // Başlangıç ayarı
+    
+    // 1. Atı Başlangıç Noktasına Koy (Sağ Alt)
     knightPosition = (widget.gridSize * widget.gridSize) - 1;
     visitedSquares.add(knightPosition);
+
+    // 2. Hedefi Belirle (Sol Üst - Index 0)
+    targetPosition = 0; 
+    
+    // 3. İlk hamle olasılıklarını hesapla
+    _calculateMoves(); 
   }
 
-  // --- TIKLAMA OLAYI
-void handleSquareClick(int targetIndex) {
-    
-    // 1. ÖNCE HAMLE HAKKI VAR MI BAKALIM
-    // (Geri dönmek bile olsa, bir hamle maliyeti var, o yüzden hak lazım)
-    if (GameEngine.isGameOver(movesLeft)) {
-      print("Uyarı: Hamle hakkın bitti. Geri bile dönemezsin!");
-      return;
-    }
+  // --- YARDIMCI: Gidilebilecek Yerleri Hesapla ---
+  void _calculateMoves() {
+    setState(() {
+      possibleMoves = GameEngine.getPossibleMoves(
+        knightPosition, 
+        widget.gridSize, 
+        visitedSquares
+      );
+    });
+  }
 
-    // 2. STRATEJİK GERİ ÇEKİLME KONTROLÜ (Costly Undo)
+  // --- TIKLAMA MANTIĞI ---
+  void handleSquareClick(int targetIndex) {
+    if (isGameWon) return;
+
+    // A) STRATEJİK GERİ ÇEKİLME (Costly Undo - Ceza Puanlı)
     // Eğer kullanıcı geldiği kareye (bir önceki adıma) tıklıyorsa:
     if (visitedSquares.length > 1 && targetIndex == visitedSquares[visitedSquares.length - 2]) {
-      setState(() {
-        // Şu anki bulunduğumuz kareyi sil (Yolu temizle)
-        visitedSquares.removeLast();
+        setState(() {
+          visitedSquares.removeLast(); // Listeden sil
+          knightPosition = targetIndex; // Atı geri al
+          movesLeft--; // Ceza: Hamle hakkı düşer!
+        });
         
-        // Atı bir önceki kareye koy
-        knightPosition = targetIndex;
-        
-        // VE CEZAYI KES: Hamle hakkını azalt! (Undo'dan farkı bu)
-        movesLeft--; 
-      });
-      return; // İşlem tamam, fonksiyondan çık
-    }
+        // Geri çekildikten sonra yeni olasılıkları hesapla
+        _calculateMoves(); 
 
-    // 3. NORMAL KURAL: Gidilmiş yere gidilmez
-    if (GameEngine.isSquareVisited(visitedSquares, targetIndex)) {
-      print("Uyarı: Oraya zaten gittin.");
+        // Eğer geri dönerken puanı bittiyse oyun biter
+        if (movesLeft <= 0 && !isGameWon) {
+           _showGameOverDialog();
+        }
+        return;
+    }
+    
+    // B) HAMLE HAKKI KONTROLÜ
+    if (movesLeft <= 0) {
+      _showGameOverDialog();
       return;
     }
 
-    // 4. HAREKET GEÇERLİ Mİ? (L Çiziyor mu?)
-    bool canMove = GameEngine.isValidMove(
-      knightPosition, 
-      targetIndex, 
-      widget.gridSize
-    );
+    // C) ZATEN GİDİLDİ Mİ?
+    if (GameEngine.isSquareVisited(visitedSquares, targetIndex)) return;
 
-    if (canMove) {
+    // D) HAREKET GEÇERLİ Mİ? (L Çiziyor mu?)
+    if (GameEngine.isValidMove(knightPosition, targetIndex, widget.gridSize)) {
+      
       setState(() {
         knightPosition = targetIndex;
         visitedSquares.add(targetIndex);
         movesLeft--;
       });
+      
+      // Hamle sonrası yeni olasılıkları hesapla
+      _calculateMoves();
+
+      // --- KAZANMA ve KAYBETME KONTROLÜ ---
+      if (GameEngine.isTargetReached(targetIndex, targetPosition)) {
+        setState(() { isGameWon = true; });
+        _showWinDialog(); 
+      } else if (movesLeft <= 0) {
+        _showGameOverDialog();
+      }
+
     } else {
-      print("Hata: At sadece L şeklinde gider!");
+      print("Hatalı Hamle!");
     }
   }
 
+  // --- POPUP: KAZANDIN ---
+  void _showWinDialog() {
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        title: const Text("Tebrikler! 🎉", textAlign: TextAlign.center),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Image.asset('assets/images/hedef.png', height: 64),
+            const SizedBox(height: 16),
+            const Text("Hedefe ulaştın!", textAlign: TextAlign.center),
+          ],
+        ),
+        actionsAlignment: MainAxisAlignment.center,
+        actions: [
+          ElevatedButton(
+            onPressed: () {
+              Navigator.pop(ctx);
+              Navigator.pop(context); // Haritaya dön
+            },
+            style: ElevatedButton.styleFrom(backgroundColor: AppColors.plusGreen),
+            child: const Text("Sonraki Level"),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // --- POPUP: KAYBETTİN ---
+  void _showGameOverDialog() {
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        title: const Text("Oyun Bitti 😔", textAlign: TextAlign.center),
+        content: const Text("Hamle hakkın tükendi.", textAlign: TextAlign.center),
+        actionsAlignment: MainAxisAlignment.center,
+        actions: [
+          TextButton(
+            onPressed: () {
+              Navigator.pop(ctx);
+              Navigator.pop(context);
+            },
+            child: const Text("Tekrar Dene", style: TextStyle(color: AppColors.closeRed)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // --- SARI UNDO BUTONU (Cezasız Geri Alma) ---
   void undoMove() {
+    if (isGameWon) return;
+
     if (visitedSquares.length > 1) {
       setState(() {
         visitedSquares.removeLast();
         knightPosition = visitedSquares.last;
-        movesLeft++;
+        movesLeft++; // Hakkı geri iade et
       });
+      _calculateMoves(); // Olasılıkları güncelle
     }
   }
 
@@ -106,6 +193,7 @@ void handleSquareClick(int targetIndex) {
         child: SafeArea(
           child: Column(
             children: [
+              // 1. ÜST PANEL
               GameTopBar(
                 level: widget.levelId,
                 movesLeft: movesLeft,
@@ -114,17 +202,21 @@ void handleSquareClick(int targetIndex) {
               
               const Spacer(),
               
+              // 2. OYUN TAHTASI
               Center(
                 child: GameBoard(
                   gridSize: widget.gridSize,
                   knightPosition: knightPosition,
-                  visitedSquares: visitedSquares,
-                  onSquareTap: handleSquareClick, // Temiz fonksiyonu ver
+                  targetPosition: targetPosition, // Hedef
+                  visitedSquares: visitedSquares, // Geçmiş
+                  possibleMoves: possibleMoves,   // İpuçları (Noktalar)
+                  onSquareTap: handleSquareClick, // Tıklama
                 ),
               ),
               
               const Spacer(),
               
+              // 3. ALT PANEL (UNDO)
               GestureDetector(
                 onTap: undoMove,
                 child: const GameBottomBar(),
